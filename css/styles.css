@@ -364,3 +364,18 @@ body[data-screen="screen-quiz"] main, body[data-screen="screen-form"] main {
 .lang-menu button.active { background: var(--navy); color: #fff; }
 .lang-menu button.active b { color: var(--gold); }
 @media (max-width: 520px) { .lang-toggle { height: 36px; padding: 0 10px; font-size: 12px; } }
+
+/* ===== Бөлім алдындағы экран ===== */
+.q-intro { display: none; text-align: center; padding: 10px 0 4px; }
+.quiz-card.is-intro .q-intro { display: block; }
+.quiz-card.is-intro .q-dim, .quiz-card.is-intro #q-text, .quiz-card.is-intro .options, .quiz-card.is-intro .quiz-nav { display: none; }
+.intro-ico { display: inline-grid; place-items: center; width: 84px; height: 84px; border-radius: 24px; font-size: 42px; margin-bottom: 12px;
+  background: color-mix(in srgb, var(--c) 12%, #fff); border: 2px solid color-mix(in srgb, var(--c) 35%, #fff); }
+.q-intro .dim-step { display: block; margin-bottom: 4px; }
+.q-intro h2 { font-size: clamp(22px, 3.4vw, 30px); margin: 0 0 10px; }
+.q-intro p { color: var(--muted); max-width: 480px; margin: 0 auto 14px; }
+.intro-meta { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+.intro-meta span { background: var(--bg); border-radius: 999px; padding: 7px 14px; font-weight: 600; font-size: 13.5px; color: var(--navy); }
+.q-intro .intro-cheer { color: var(--ok); font-weight: 700; }
+.q-intro .btn { min-width: 200px; }
+@media (max-width: 520px) { .q-intro .btn { width: 100%; } .intro-ico { width: 70px; height: 70px; font-size: 34px; } }

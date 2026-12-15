@@ -25,7 +25,27 @@
   } catch (e) { console.error(e); }
 
   /* ---------- Күй ---------- */
-  const state = { step: 0, answers: new Array(QUESTIONS.length).fill(null), result: null, person: null, docRef: null, demoIdx: null };
+  const state = { step: 0, answers: new Array(QUESTIONS.length).fill(null), result: null, person: null, docRef: null, demoIdx: null, intro: false, resume: null };
+
+  /* ---------- Прогресті сақтау (бет жабылса, жалғастыру үшін) ---------- */
+  const PROGRESS_KEY = "po_progress";
+  function saveProgress() {
+    try {
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify({
+        v: QUESTIONS.length, person: state.person, docId: state.docRef ? state.docRef.id : null,
+        demoIdx: state.demoIdx, step: state.step, answers: state.answers, ts: Date.now()
+      }));
+    } catch (e) {}
+  }
+  function clearProgress() { try { localStorage.removeItem(PROGRESS_KEY); } catch (e) {} state.resume = null; }
+  function loadProgress() {
+    try {
+      const p = JSON.parse(localStorage.getItem(PROGRESS_KEY) || "null");
+      if (!p || p.v !== QUESTIONS.length || !p.person || Date.now() - p.ts > 3 * 86400000) return null;
+      if (!p.answers.some((a) => a !== null)) return null;
+      return p;
+    } catch (e) { return null; }
+  }
 
   /* ---------- Экрандар ---------- */
   function show(id) {
@@ -55,6 +75,7 @@
 
     renderSpecs();
     renderContacts();
+    updateStartLabels();
     if (document.body.dataset.screen === "screen-quiz") renderQuestion();
     if (document.body.dataset.screen === "screen-result") renderResult();
   }
@@ -65,6 +86,14 @@
     $(".lang-toggle").setAttribute("aria-expanded", open);
   }
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") toggleLang(false); });
+
+  function updateStartLabels() {
+    const p = state.resume;
+    $$(".hero-actions [data-action=start] span, .nav [data-action=start]").forEach((el) => {
+      if (el.closest(".nav")) return;
+      el.textContent = p ? `${t("resume")} (${p.answers.filter((a) => a !== null).length}/${QUESTIONS.length})` : t("start");
+    });
+  }
 
   function setLang(l) {
     lang = l;
@@ -115,6 +144,15 @@
 
   /* ---------- Тест ---------- */
   function startFlow() {
+    if (state.resume) {                       // үзілген тестті жалғастыру
+      const p = state.resume; state.resume = null;
+      state.person = p.person; state.demoIdx = p.demoIdx;
+      state.docRef = (db && p.docId) ? db.collection(FIRESTORE_COLLECTION).doc(p.docId) : null;
+      state.answers = p.answers.slice(); state.step = Math.min(p.step, QUESTIONS.length - 1);
+      state.result = null; state.intro = false;
+      show("screen-quiz"); renderQuestion(); updateStartLabels();
+      return;
+    }
     if (!state.person) { show("screen-form"); return; }
     savePerson().then(startQuiz); // қайта өткенде — сол адамға жаңа жазба
   }
@@ -123,11 +161,41 @@
     state.step = 0;
     state.answers.fill(null);
     state.result = null;
+    state.intro = true;
+    saveProgress();
     show("screen-quiz");
     renderQuestion();
   }
 
+  /* Телефонда жаңа сұрақ әрдайым экранның басынан көрінсін */
+  function scrollQuizTop() {
+    const top = $("#screen-quiz").getBoundingClientRect().top + window.scrollY - 70;
+    if (window.scrollY > top + 5) window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+  }
+
+  /* Бөлім басталар алдындағы қысқа экран */
+  function renderIntro() {
+    const Q = QUESTIONS[state.step], di = DIMS.findIndex((d) => d.id === Q.dim), D = DIMS[di];
+    const n = QUESTIONS.filter((q) => q.dim === D.id).length;
+    $("#q-card").classList.add("is-intro");
+    $("#q-intro").innerHTML = `
+      <span class="intro-ico" style="--c:${D.color}">${D.icon}</span>
+      <span class="dim-step">${esc(t("block"))} ${di + 1}/${DIMS.length}</span>
+      <h2 style="color:${D.color}">${esc(tr(D.name))}</h2>
+      <p>${esc(t("secDesc_" + D.id))}</p>
+      <div class="intro-meta"><span>📝 ${n} ${esc(t("statQ"))}</span><span>⏱ ~${Math.max(1, Math.round(n * 15 / 60))} ${esc(t("minutes"))}</span></div>
+      ${di > 0 ? `<p class="intro-cheer">${esc(t("cheer" + di))}</p>` : ""}
+      <button type="button" class="btn btn-primary" data-action="intro-go">${esc(t(di === 0 ? "go" : "continue"))} →</button>`;
+    $("#q-counter").textContent = `${t("question")} ${state.step + 1} ${t("of")} ${QUESTIONS.length}`;
+    $("#q-progress").style.width = (state.step / QUESTIONS.length * 100) + "%";
+    const card = $("#q-card");
+    card.classList.remove("anim"); void card.offsetWidth; card.classList.add("anim");
+    scrollQuizTop();
+  }
+
   function renderQuestion() {
+    if (state.intro) return renderIntro();
+    $("#q-card").classList.remove("is-intro");
     const i = state.step, Q = QUESTIONS[i];
     $("#q-counter").textContent = `${t("question")} ${i + 1} ${t("of")} ${QUESTIONS.length}`;
     $("#q-progress").style.width = ((i) / QUESTIONS.length * 100) + "%";
@@ -143,10 +211,13 @@
     $("#q-next").disabled = state.answers[i] === null;
     const card = $("#q-card");
     card.classList.remove("anim"); void card.offsetWidth; card.classList.add("anim");
+    scrollQuizTop();
   }
 
   function choose(k) {
+    if (state.intro) return;
     state.answers[state.step] = k;
+    saveProgress();
     $$("#q-options .option").forEach((b) => b.classList.toggle("selected", +b.dataset.k === k));
     $("#q-next").disabled = false;
     setTimeout(next, 280);
@@ -154,10 +225,18 @@
 
   function next() {
     if (state.answers[state.step] === null) return;
-    if (state.step < QUESTIONS.length - 1) { state.step++; renderQuestion(); }
+    if (state.step < QUESTIONS.length - 1) {
+      state.step++;
+      state.intro = QUESTIONS[state.step].dim !== QUESTIONS[state.step - 1].dim;
+      saveProgress();
+      renderQuestion();
+    }
     else { $("#q-progress").style.width = "100%"; computeResult(); finish(); }
   }
-  function back() { if (state.step > 0) { state.step--; renderQuestion(); } }
+  function back() {
+    if (state.intro) { state.intro = false; if (state.step > 0) state.step--; renderQuestion(); return; }
+    if (state.step > 0) { state.step--; renderQuestion(); }
+  }
 
   /* ---------- Есептеу ---------- */
   /* Әр мамандық бойынша 4 бағыттың әрқайсысы жеке есептеледі.
@@ -245,7 +324,14 @@
     try {
       if (state.docRef) {
         upd.finishedAt = firebase.firestore.FieldValue.serverTimestamp();
-        await withTimeout(state.docRef.update(upd));
+        try {
+          await withTimeout(state.docRef.update(upd));
+        } catch (e1) {
+          // Ескі ережелер (жауаптар ≤ 30) әлі тұрса — жауаптарды бір жолға жинап жібереміз
+          console.warn("retry with compact answers", e1);
+          upd.answers = [state.answers.join("")];
+          await withTimeout(state.docRef.update(upd));
+        }
       } else if (state.demoIdx !== null) {
         const arr = JSON.parse(localStorage.getItem("po_demo_records") || "[]");
         Object.assign(arr[state.demoIdx], upd, { finishedAt: new Date().toISOString() });
@@ -255,6 +341,7 @@
   }
 
   async function finish() {
+    clearProgress();
     renderResult();
     show("screen-result");
     saveResult();
@@ -277,6 +364,7 @@
 
     const btn = $("#form-submit");
     btn.disabled = true; btn.textContent = t("saving");
+    clearProgress();
     state.person = { name: name.slice(0, 80), phone: "+" + digits, school: school.slice(0, 120) };
     const saved = await savePerson();
     btn.disabled = false; btn.textContent = t("startTest");
@@ -371,6 +459,7 @@
     const langBtn = e.target.closest(".lang-menu button");
     if (langBtn) { toggleLang(false); return setLang(langBtn.dataset.lang); }
     if (!e.target.closest(".lang-dd")) toggleLang(false);
+    if (e.target.closest("[data-action=intro-go]")) { state.intro = false; return renderQuestion(); }
     if (e.target.closest("[data-action=start]")) { e.preventDefault(); return startFlow(); }
     if (e.target.closest("[data-action=home]")) { e.preventDefault(); return show("screen-home"); }
     const opt = e.target.closest("#q-options .option");
@@ -392,10 +481,11 @@
     if (document.body.dataset.screen !== "screen-quiz") return;
     const n = parseInt(e.key, 10);
     if (n >= 1 && n <= QUESTIONS[state.step].a.length) choose(n - 1);
-    if (e.key === "Enter") next();
+    if (e.key === "Enter") { if (state.intro) { state.intro = false; renderQuestion(); } else next(); }
     if (e.key === "Backspace") back();
   });
 
   document.body.dataset.screen = "screen-home";
+  state.resume = loadProgress();
   applyStatic();
 })();
